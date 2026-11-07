@@ -1103,10 +1103,10 @@ void Position::do_move(Move m, bool givesCheck, Dirties& dirties, const SharedHi
     if (history)
     {
         prefetch(&history->pawn_entry(*this)[pc][to]);
-        prefetch(&history->pawn_correction_entry(*this));
-        prefetch(&history->minor_piece_correction_entry(*this));
-        prefetch(&history->nonpawn_correction_entry<WHITE>(*this));
-        prefetch(&history->nonpawn_correction_entry<BLACK>(*this));
+        prefetch(&history->pawn_correction_entry(*this).pawn);
+        prefetch(&history->minor_piece_correction_entry(*this).minor);
+        prefetch(&history->nonpawn_correction_entry<WHITE>(*this).nonPawnWhite);
+        prefetch(&history->nonpawn_correction_entry<BLACK>(*this).nonPawnBlack);
     }
 
     // Move the piece. The tricky Chess960 castling is handled earlier
@@ -1376,16 +1376,20 @@ void Position::update_piece_threats(Piece               pc,
 #endif
 }
 
-Key Position::prefetch_key(Move m) const {
+Key Position::move_key(Move m) const {
     Square from     = m.from_sq();
     Square to       = m.to_sq();
     Piece  pc       = piece_on(from);
     Piece  captured = piece_on(to);
-    Key    k        = st->key ^ Zobrist::side;
 
-    k ^= Zobrist::psq[captured][to] ^ Zobrist::psq[pc][to] ^ Zobrist::psq[pc][from];
+    return Zobrist::side ^ Zobrist::psq[captured][to] ^ Zobrist::psq[pc][to]
+         ^ Zobrist::psq[pc][from];
+}
 
-    if (captured || type_of(pc) == PAWN)
+Key Position::prefetch_key(Move m) const {
+    const auto k = st->key ^ move_key(m);
+
+    if (piece_on(m.to_sq()) || type_of(moved_piece(m)) == PAWN)
         return k;
 
     return adjust_key50<true>(k);

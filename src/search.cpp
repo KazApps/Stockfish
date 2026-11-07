@@ -93,18 +93,14 @@ const std::array<int, MAX_MOVES> reductions = [] {
 // optimized for require verifications at longer time controls.
 
 int correction_value(const Worker& w, const Position& pos, const Stack* const ss) {
-    const auto  m      = (ss - 1)->currentMove;
+    const auto  k0 = ss->key, k1 = (ss - 1)->key, k2 = (ss - 2)->key;
     const auto& shared = w.sharedHistory;
     const int   pcv    = shared.pawn_correction_entry(pos).pawn[bool(pos.pieces(QUEEN))];
     const int   micv   = shared.minor_piece_correction_entry(pos).minor;
     const int   wnpcv  = shared.nonpawn_correction_entry<WHITE>(pos).nonPawnWhite;
     const int   bnpcv  = shared.nonpawn_correction_entry<BLACK>(pos).nonPawnBlack;
-    const int   cntcv =
-      m.is_ok()
-          ? 8335 * (*(ss - 2)->continuationCorrectionHistory)[pos.piece_on(m.to_sq())][m.to_sq()]
-            + 8337 * (*(ss - 4)->continuationCorrectionHistory)[pos.piece_on(m.to_sq())][m.to_sq()]
-            + 6237 * (*(ss - 6)->continuationCorrectionHistory)[pos.piece_on(m.to_sq())][m.to_sq()]
-          : 76511;
+    const int   cntcv  = (k1 ? 5500 * shared.continuation_correction_entry(k0 ^ k1).cont : 0)
+                    + (k2 ? 7000 * shared.continuation_correction_entry(k0 ^ k2).cont : 0);
 
     return 14120 * pcv + 9650 * micv + 12401 * (wnpcv + bnpcv) + cntcv;
 }
@@ -119,8 +115,6 @@ void update_correction_history(const Position& pos,
                                Stack* const    ss,
                                Search::Worker& workerThread,
                                const int       bonus) {
-    const Move m = (ss - 1)->currentMove;
-
     constexpr int nonPawnWeight = 179;
     auto&         shared        = workerThread.sharedHistory;
 
@@ -129,14 +123,13 @@ void update_correction_history(const Position& pos,
     shared.nonpawn_correction_entry<WHITE>(pos).nonPawnWhite << bonus * nonPawnWeight / 128;
     shared.nonpawn_correction_entry<BLACK>(pos).nonPawnBlack << bonus * nonPawnWeight / 128;
 
-    if (m.is_ok())
-    {
-        const Square to = m.to_sq();
-        const Piece  pc = pos.piece_on(to);
-        (*(ss - 2)->continuationCorrectionHistory)[pc][to] << bonus * 124 / 128;
-        (*(ss - 4)->continuationCorrectionHistory)[pc][to] << bonus * 70 / 128;
-        (*(ss - 6)->continuationCorrectionHistory)[pc][to] << bonus * 32 / 128;
-    }
+    const auto k0 = ss->key, k1 = (ss - 1)->key, k2 = (ss - 2)->key;
+
+    if (k1)
+        shared.continuation_correction_entry(k0 ^ k1).cont << bonus * 140 / 128;
+
+    if (k2)
+        shared.continuation_correction_entry(k0 ^ k2).cont << bonus * 145 / 128;
 }
 
 // Add a small random component to draw evaluations to avoid 3-fold blindness
@@ -295,12 +288,14 @@ bool Search::Worker::iterative_deepening() {
     Stack  stack[MAX_PLY + 10] = {};
     Stack* ss                  = stack + 7;
 
-    for (int i = 7; i > 0; --i)
+    ss->key = rootPos.raw_key();
+
+    for (int i = 1; i <= 7; ++i)
     {
         (ss - i)->continuationHistory =
           &continuationHistory[0][0][NO_PIECE][0];  // Use as a sentinel
-        (ss - i)->continuationCorrectionHistory = &continuationCorrectionHistory[NO_PIECE][0];
-        (ss - i)->staticEval                    = VALUE_NONE;
+        (ss - i)->staticEval = VALUE_NONE;
+        (ss - i)->key        = rootPos.raw_key(i);
     }
 
     for (int i = 0; i <= MAX_PLY + 2; ++i)
@@ -657,7 +652,7 @@ bool Search::Worker::iterative_deepening() {
 }
 
 void Search::Worker::do_move(
-  Position& pos, const Move move, const bool givesCheck, const bool capture, Stack& ss) {
+  Position& pos, const Move move, const bool givesCheck, const bool capture, Stack* const ss) {
     // prefetch_key() does not model castling, en passant or promotion exactly.
     // The correction-history prefetches also approximate castling and promotion.
     // For these rare moves the prefetches land on unused lines.
@@ -665,29 +660,29 @@ void Search::Worker::do_move(
 
     const Piece  pc = pos.moved_piece(move);
     const Square to = move.to_sq();
+    prefetch(&sharedHistory.continuation_correction_entry(pos.move_key(move)).cont);
+    prefetch(
+      &sharedHistory.continuation_correction_entry(pos.move_key(move) ^ ss->key ^ (ss - 1)->key)
+         .cont);
 
-    prefetch(&(*(&ss - 1)->continuationCorrectionHistory)[pc][to]);
-    prefetch(&(*(&ss - 3)->continuationCorrectionHistory)[pc][to]);
-    prefetch(&(*(&ss - 5)->continuationCorrectionHistory)[pc][to]);
-
-    ss.captureToAttacked = capture && bool(pos.threats_by(ALL_PIECES) & to);
+    ss->captureToAttacked = capture && bool(pos.threats_by(ALL_PIECES) & to);
 
     ++nodes;
 
     Dirties& dirties = accumulatorStack.push(pos);
     pos.do_move(move, givesCheck, dirties, &sharedHistory);
 
-    ss.currentMove                   = move;
-    ss.continuationHistory           = &continuationHistory[ss.inCheck][capture][pc][to];
-    ss.continuationCorrectionHistory = &continuationCorrectionHistory[pc][to];
+    ss->currentMove         = move;
+    ss->continuationHistory = &continuationHistory[ss->inCheck][capture][pc][to];
+    (ss + 1)->key           = pos.raw_key();
 }
 
 void Search::Worker::do_null_move(Position& pos, Stack* const ss) {
     pos.do_null_move();
-    ss->captureToAttacked             = false;
-    ss->currentMove                   = Move::null();
-    ss->continuationHistory           = &continuationHistory[0][0][NO_PIECE][0];
-    ss->continuationCorrectionHistory = &continuationCorrectionHistory[NO_PIECE][0];
+    ss->captureToAttacked   = false;
+    ss->currentMove         = Move::null();
+    ss->continuationHistory = &continuationHistory[0][0][NO_PIECE][0];
+    (ss + 1)->key           = pos.raw_key();
 }
 
 void Search::Worker::undo_move(Position& pos, const Move move) {
@@ -716,10 +711,6 @@ void Search::Worker::clear() {
                         h.fill(-553);
 
     ttMoveHistory = -40;
-
-    for (auto& to : continuationCorrectionHistory)
-        for (auto& h : to)
-            h.fill(5);
 
     refreshTable.clear(network[numaAccessToken]);
 }
@@ -1096,7 +1087,7 @@ Value Search::Worker::search(
             capture = pos.capture_stage(move);
             assert(capture);
 
-            do_move(pos, move, pos.gives_check(move), capture, *ss);
+            do_move(pos, move, pos.gives_check(move), capture, ss);
             // Perform a preliminary qsearch to verify that the move holds
             value = -qsearch<NonPV>(pos, ss + 1, -probCutBeta, -probCutBeta + 1);
 
@@ -1327,7 +1318,7 @@ moves_loop:  // When in check, search starts here
         u64 nodeCount = rootNode ? u64(nodes) : 0;
 
         // Step 17. Make the move
-        do_move(pos, move, givesCheck, capture, *ss);
+        do_move(pos, move, givesCheck, capture, ss);
 
         // Add extension to new depth
         newDepth += extension;
@@ -1849,7 +1840,7 @@ Value Search::Worker::qsearch(Position& pos, Stack* ss, Value alpha, Value beta)
         }
 
         // Step 7. Make and search the move
-        do_move(pos, move, givesCheck, capture, *ss);
+        do_move(pos, move, givesCheck, capture, ss);
 
         value = -qsearch<nodeType>(pos, ss + 1, -beta, -alpha);
         undo_move(pos, move);
