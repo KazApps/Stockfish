@@ -93,14 +93,16 @@ const std::array<int, MAX_MOVES> reductions = [] {
 // optimized for require verifications at longer time controls.
 
 int correction_value(const Worker& w, const Position& pos, const Stack* const ss) {
+    const auto us = pos.side_to_move();
     const auto  k0 = ss->key, k1 = (ss - 1)->key, k2 = (ss - 2)->key;
     const auto& shared = w.sharedHistory;
     const int   pcv    = shared.pawn_correction_entry(pos).pawn[bool(pos.pieces(QUEEN))];
     const int   micv   = shared.minor_piece_correction_entry(pos).minor;
     const int   wnpcv  = shared.nonpawn_correction_entry<WHITE>(pos).nonPawnWhite;
     const int   bnpcv  = shared.nonpawn_correction_entry<BLACK>(pos).nonPawnBlack;
-    const int   cntcv  = (k1 ? 5500 * shared.continuation_correction_entry(k0 ^ k1).cont : 0)
-                    + (k2 ? 7000 * shared.continuation_correction_entry(k0 ^ k2).cont : 0);
+    const int   cntcv  = (k1 ? 6000 * shared.continuation_correction_entry(k0 ^ k1).cont[us] : 0)
+                    + (k2 ? 7500 * shared.continuation_correction_entry(k0 ^ k2).cont[us] : 0)
+                    + (k1 && k2 ? 3700 * shared.continuation_correction_entry(k1 ^ k2).cont[us] : 0);
 
     return 14120 * pcv + 9650 * micv + 12401 * (wnpcv + bnpcv) + cntcv;
 }
@@ -116,6 +118,7 @@ void update_correction_history(const Position& pos,
                                Search::Worker& workerThread,
                                const int       bonus) {
     constexpr int nonPawnWeight = 179;
+    const auto us = pos.side_to_move();
     auto&         shared        = workerThread.sharedHistory;
 
     shared.pawn_correction_entry(pos).pawn[bool(pos.pieces(QUEEN))] << bonus;
@@ -126,10 +129,11 @@ void update_correction_history(const Position& pos,
     const auto k0 = ss->key, k1 = (ss - 1)->key, k2 = (ss - 2)->key;
 
     if (k1)
-        shared.continuation_correction_entry(k0 ^ k1).cont << bonus * 140 / 128;
-
+        shared.continuation_correction_entry(k0 ^ k1).cont[us] << bonus * 140 / 128;
     if (k2)
-        shared.continuation_correction_entry(k0 ^ k2).cont << bonus * 145 / 128;
+        shared.continuation_correction_entry(k0 ^ k2).cont[us] << bonus * 150 / 128;
+    if (k1 && k2)
+        shared.continuation_correction_entry(k1 ^ k2).cont[us] << bonus * 135 / 128;
 }
 
 // Add a small random component to draw evaluations to avoid 3-fold blindness

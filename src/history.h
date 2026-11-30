@@ -146,11 +146,11 @@ using PawnHistory = DynStats<AtomicStats<i16, 8192, PIECE_NB, SQUARE_NB>, PAWN_H
 
 template<typename T, int D>
 struct CorrectionBundle {
-    StatsEntry<T, D, true> pawn[2];  // Indexed by queen exists
+    StatsEntry<T, D, true> pawn[2]; // Indexed by queen exists
     StatsEntry<T, D, true> minor;
     StatsEntry<T, D, true> nonPawnWhite;
     StatsEntry<T, D, true> nonPawnBlack;
-    StatsEntry<T, D, true> cont;
+    StatsEntry<T, D, true> cont[2]; // Indexed by stm
 
     void fill(T val) {
         pawn[0]      = val;
@@ -158,7 +158,8 @@ struct CorrectionBundle {
         minor        = val;
         nonPawnWhite = val;
         nonPawnBlack = val;
-        cont         = val;
+        cont[0]      = val;
+        cont[1]      = val;
     }
 };
 
