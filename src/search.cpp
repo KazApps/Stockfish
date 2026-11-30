@@ -99,9 +99,9 @@ int correction_value(const Worker& w, const Position& pos, const Stack* const ss
     const int   micv   = shared.minor_piece_correction_entry(pos).minor;
     const int   wnpcv  = shared.nonpawn_correction_entry<WHITE>(pos).nonPawnWhite;
     const int   bnpcv  = shared.nonpawn_correction_entry<BLACK>(pos).nonPawnBlack;
-    const int   cntcv  = (k1 ? 5500 * shared.continuation_correction_entry(k0 ^ k1).cont : 0)
-                    + (k2 ? 7000 * shared.continuation_correction_entry(k0 ^ k2).cont : 0)
-                    + (k4 ? 5500 * shared.continuation_correction_entry(k0 ^ k4).cont : 0);
+    const int   cntcv  = (k1 ? 5300 * shared.continuation_correction_entry(k0 ^ k1).cont : 0)
+                    + (k2 ? 6500 * shared.continuation_correction_entry(k0 ^ k2).cont : 0)
+                    + (k4 ? 4800 * shared.continuation_correction_entry(k0 ^ k4).cont : 0);
 
     return 14120 * pcv + 9650 * micv + 12401 * (wnpcv + bnpcv) + cntcv;
 }
