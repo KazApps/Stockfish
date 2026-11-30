@@ -100,7 +100,8 @@ int correction_value(const Worker& w, const Position& pos, const Stack* const ss
     const int   wnpcv  = shared.nonpawn_correction_entry<WHITE>(pos).nonPawnWhite;
     const int   bnpcv  = shared.nonpawn_correction_entry<BLACK>(pos).nonPawnBlack;
     const int   cntcv  = (k1 ? 5500 * shared.continuation_correction_entry(k0 ^ k1).cont : 0)
-                    + (k2 ? 7000 * shared.continuation_correction_entry(k0 ^ k2).cont : 0);
+                    + (k2 ? 7000 * shared.continuation_correction_entry(k0 ^ k2).cont : 0)
+                    + (k1 && k2 ? 3500 * shared.continuation_correction_entry(k1 ^ k2).cont : 0);
 
     return 14120 * pcv + 9650 * micv + 12401 * (wnpcv + bnpcv) + cntcv;
 }
@@ -127,9 +128,10 @@ void update_correction_history(const Position& pos,
 
     if (k1)
         shared.continuation_correction_entry(k0 ^ k1).cont << bonus * 140 / 128;
-
     if (k2)
         shared.continuation_correction_entry(k0 ^ k2).cont << bonus * 145 / 128;
+    if (k1 && k2)
+        shared.continuation_correction_entry(k1 ^ k2).cont << bonus * 155 / 128;
 }
 
 // Add a small random component to draw evaluations to avoid 3-fold blindness
